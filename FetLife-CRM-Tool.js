@@ -1,7 +1,7 @@
-// ==UserScript==
+isL// ==UserScript==
 // @name         FetLife Local Cache Filter & CRM
 // @namespace    local.fl.enhancer
-// @version      1.18.4
+// @version      1.18.6
 // @description  High-performance passive profile caching, infinite-scroll loop protection, neutral-by-default multi-select gender/location/relationship filters, built-in fetish/lifestyle lexicon, adaptive phrase-length kink filter, hard/soft limit auto-detection, duplicate entry detector, preset pack save/load/import/export, smart self-profile preference learner, Friends/Follows/CRM visibility protection, throttled batch tab opener, and searchable CRM modal
 // @match        https://fetlife.com/*
 // @match        https://*.fetlife.com/*
@@ -132,8 +132,33 @@
   const DEFAULT_MESSAGE_TEMPLATES = [
     {
       id: 'tpl_hello',
-      title: 'Friendly Local Hello',
-      body: "Hey {username} — saw your profile and noticed we're in the same area. Would love to say hi if you're ever up for a low-stakes chat or coffee sometime. No pressure at all!"
+      title: 'Plain local introduction',
+      body: "Hello {username}. I live in the Portland area and read your profile carefully. It was one of the few that felt coherent rather than performative, which is why I am writing. I am not good in loud group settings, so if you are open to a simple conversation over hot cocoa somewhere quiet, I would genuinely welcome that. There is no agenda beyond seeing whether we make sense to each other as people."
+    },
+    {
+      id: 'tpl_overlap',
+      title: 'Shared interests, stated plainly',
+      body: "Hello {username}. While reading your profile I noticed several points of overlap with my own priorities, including {overlap}. I am not trying to force a match on paper; I simply prefer to start from something concrete. If you would like to talk about any of that, or about what a workable partnership looks like from your side, I am easy to reach and I answer honestly."
+    },
+    {
+      id: 'tpl_builder',
+      title: 'Builder / problem-solver',
+      body: "Hello {username}. I spend most of my time building things — software, 3D-printed parts, music, long-form writing — and your profile suggested you take practical work seriously as well. That is uncommon enough that I wanted to say hello. If you ever want to compare notes on projects, or on how you structure a life that is not purely social performance, I would enjoy the conversation."
+    },
+    {
+      id: 'tpl_direct',
+      title: 'Direct and complete',
+      body: "Hello {username}. I communicate literally and I prefer the same in return, so here is the complete version rather than a teaser. I am fifty-six, partnered with Michele for sixteen years in a loving and non-sexual relationship, and I am looking for one committed romantic and sexual partner — not casual rotation, and not a scene hierarchy. I am local, sober, and serious about becoming a hands-on father if that becomes possible with the right person. If any of that is a hard stop for you, I understand completely. If it is not, I would like to hear what you are actually looking for."
+    },
+    {
+      id: 'tpl_kink_note',
+      title: 'On kink, without theater',
+      body: "Hello {username}. I noticed some shared ground around {overlap}. For clarity: I am not Dominant or submissive, I do not run protocols or scenes, and I treat intimacy as a cooperative, reciprocal practice rather than a performance. I am still learning the edges of what I enjoy, I am explicit about hard limits, and I would rather discuss those things in plain language than trade slogan-length kink lists. If that approach is compatible with how you think, I am open to a conversation."
+    },
+    {
+      id: 'tpl_diff_curious',
+      title: 'Where we differ',
+      body: "Hello {username}. We are not identical on every point, and I do not expect to be. What I did see was enough shared structure that the differences look like subjects worth discussing rather than immediate deal-breakers. I am slower in person than I am in writing, I prefer quiet rooms to munches, and I mean what I say. If you are curious whether the rest fits, I am willing to find out the ordinary way: by talking."
     }
   ];
 
@@ -205,7 +230,11 @@
     showTheirSoftLimits: true,
     showMyLimits: false,
     showLimitOverlap: true,
-    showLimitConflicts: true
+    showLimitConflicts: true,
+    showKinkOverlap: true,
+    showKinkDiff: true,
+    showLifestyleOverlap: true,
+    showTalkingPoints: true
   };
 
   // =========================================================================
@@ -498,35 +527,84 @@
     return null;
   }
 
-  function isLocationLocal(location, settings) {
-    const loc = (location || '').trim().toLowerCase();
-    if (!loc) return false;
-    const regions = Array.isArray(settings.localRegions) ? settings.localRegions : [];
-    if (regions.length === 0) return true;
+  // Fix 1: Improved isLocationLocal function
+function isLocationLocal(location, settings) {
+  const loc = (location || '').trim().toLowerCase();
+  if (!loc) return false;
+  const regions = Array.isArray(settings.localRegions) ? settings.localRegions : [];
+  if (regions.length === 0) return true;
 
-    if (loc.includes('vancouver')) {
-      const wantsWa = regions.some(r => r.includes('vancouver, wa') || r.includes('vancouver, washington') || r === 'oregon' || r === 'portland' || r === 'pdx');
-      const wantsBc = regions.some(r => r.includes('vancouver, bc') || r.includes('british columbia'));
-      if (loc.includes('british columbia') || /\bvancouver,\s*bc\b/.test(loc)) {
-        return wantsBc;
-      }
-      if (loc.includes('washington') || /\bvancouver,\s*wa\b/.test(loc)) {
-        return wantsWa;
-      }
-    }
+  // Fix 2: Use proper term matching instead of includes to avoid false positives
+  const locWords = new Set(loc.split(/\s+/));
 
-    return regions.some(term => {
-      const cleanTerm = term.trim().toLowerCase();
-      if (!cleanTerm) return false;
-      return loc.includes(cleanTerm);
+  // Fix 3: Check regions with word-boundary-aware matching
+  const regionMatch = regions.some(term => {
+    const cleanTerm = term.trim().toLowerCase();
+    if (!cleanTerm) return false;
+    // Match whole words only, not substrings
+    const termWords = cleanTerm.split(/\s+/);
+    return termWords.every(word => locWords.has(word));
+  });
+
+  if (regionMatch) return true;
+
+  // Fix 4: Improved Vancouver detection - handles "vancouver, washington" properly
+  if (loc.includes('vancouver')) {
+    const wantsWa = regions.some(r => {
+      const rLower = r.trim().toLowerCase();
+      return rLower === 'vancouver, wa' ||
+             rLower === 'vancouver, washington' ||
+             rLower === 'oregon' ||
+             rLower === 'portland' ||
+             rLower === 'pdx';
     });
+    const wantsBc = regions.some(r => {
+      const rLower = r.trim().toLowerCase();
+      return rLower === 'vancouver, bc' || rLower === 'british columbia';
+    });
+
+    // Fix 5: Properly check for "vancouver, washington" vs "vancouver, bc"
+    const hasWaPattern = /\bvancouver,\s*(?:wa|washington)\b/i.test(loc);
+    const hasBcPattern = /\bvancouver,\s*(?:bc|british columbia)\b/i.test(loc);
+
+    if (hasBcPattern) return wantsBc;
+    if (hasWaPattern) return wantsWa;
+
+    // Fall through to general matching if no specific pattern matched
   }
 
-  function isConfirmedNonLocal(location, settings) {
-    const cleanLoc = (location || '').trim();
-    if (!cleanLoc) return false;
-    return !isLocationLocal(cleanLoc, settings);
+  // Fix 6: General region matching - check if any region term is present in location words
+  return regions.some(term => {
+    const cleanTerm = term.trim().toLowerCase();
+    if (!cleanTerm) return false;
+    // Check if any word in the region term appears in the location
+    const termWords = cleanTerm.split(/\s+/);
+    return termWords.some(word => locWords.has(word));
+  });
+}
+
+  // Fix 7: Update isConfirmedNonLocal to use improved isLocationLocal
+function isConfirmedNonLocal(location, settings) {
+  const cleanLoc = (location || '').trim();
+  if (!cleanLoc) return false;
+  return !isLocationLocal(cleanLoc, settings);
+}
+
+// Fix 8: Update isProfileEligibleForAutoCache to use improved detection
+function isProfileEligibleForAutoCache(candidate, settings) {
+  if (!settings.cacheMatchDisplayFilters) return true;
+  if (!isGenderAllowedBySettings(candidate.genderCategory || null, settings)) return false;
+
+  if (settings.localOnlyFilter && isConfirmedNonLocal(candidate.location || '', settings)) {
+    return false;
   }
+
+  if (settings.cacheSkipPartnered && isConfirmedPartnered(candidate.relationships || '')) {
+    return false;
+  }
+
+  return true;
+}
 
   function isConfirmedPartnered(relationships) {
     return classifyRelationshipStatus(relationships) === 'partnered';
@@ -2625,13 +2703,142 @@
       mySoft: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(115,115,115,0.14);color:#a3a3a3;border:1px solid #525252;font-weight:500;',
       overlap: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(52,211,153,0.14);color:#6ee7b7;border:1px solid rgba(52,211,153,0.4);font-weight:600;',
       conflictHard: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(185,28,28,0.22);color:#fecaca;border:1px solid #b91c1c;font-weight:700;',
-      conflictSoft: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(201,162,39,0.2);color:#fde68a;border:1px solid #a16207;font-weight:600;'
+      conflictSoft: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(201,162,39,0.2);color:#fde68a;border:1px solid #a16207;font-weight:600;',
+      kinkOverlap: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(56,189,248,0.14);color:#7dd3fc;border:1px solid #0284c7;font-weight:600;',
+      kinkDiff: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(163,163,163,0.14);color:#d4d4d4;border:1px solid #737373;font-weight:500;',
+      lifestyle: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(167,139,250,0.14);color:#c4b5fd;border:1px solid #7c3aed;font-weight:600;',
+      talk: 'font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(251,191,36,0.12);color:#fbbf24;border:1px solid #b45309;font-weight:500;'
     };
     b.style.cssText = styles[kind] || styles.theirHard;
     b.textContent = text;
     if (title) b.title = title;
     return b;
   }
+  function getMyKinksList() {
+    const self = Store.getSelfProfile();
+    const settings = Store.getSettings();
+    let into = Array.isArray(self.fetishesInto) ? [...self.fetishesInto] : [];
+    if (into.length === 0) {
+      const rule = (settings.highlightRules || []).find(r => r.id === 'self_kinks');
+      if (rule && Array.isArray(rule.keywords)) into = rule.keywords.slice();
+    }
+    return into;
+  }
+
+  function compareKinkLists(myInto, theirInto) {
+    const mySet = termKeySet(myInto);
+    const theirSet = termKeySet(theirInto);
+    const keyToLabel = new Map();
+    for (const t of [...(myInto || []), ...(theirInto || [])]) {
+      const k = normalizeTermKey(t);
+      if (k && !keyToLabel.has(k)) keyToLabel.set(k, t);
+    }
+    const label = (k) => keyToLabel.get(k) || k;
+    const overlap = [...theirSet].filter(k => mySet.has(k)).map(label);
+    const onlyTheirs = [...theirSet].filter(k => !mySet.has(k)).map(label);
+    const onlyMine = [...mySet].filter(k => !theirSet.has(k)).map(label);
+    return { overlap, onlyTheirs, onlyMine };
+  }
+
+  const LIFESTYLE_SIGNALS = [
+    { id: 'sober', label: 'sober', re: /\b(?:sober|straight\s*edge|alcohol-?free|no\s+alcohol|drug-?free)\b/i },
+    { id: 'neurodivergent', label: 'neurodivergent', re: /\b(?:neurodivergent|autism|autistic|low-?masking|\bASD\b|\bADHD\b|RAADS|CAT-?Q)\b/i },
+    { id: 'direct', label: 'direct / literal', re: /\b(?:low-?masking|literal|no\s+subtext|plain\s+english|direct\s+communication|blunt)\b/i },
+    { id: 'polyfidelity', label: 'polyfidelity / closed', re: /\b(?:polyfidelity|closed\s+vee|closed\s+poly|strictly\s+closed)\b/i },
+    { id: 'poly', label: 'poly / ENM', re: /\b(?:polyamory|polyamorous|ethical\s+non-?monogamy|\bENM\b|open\s+relationship)\b/i },
+    { id: 'nesting', label: 'nesting', re: /\b(?:nesting|cohabit|live\s+together|shared\s+home)\b/i },
+    { id: 'co-parenting', label: 'co-parenting / kids', re: /\b(?:co-?parent|want\s+(?:a\s+)?(?:kid|child|baby)|\bfather\b|parenting)\b/i },
+    { id: 'nudist', label: 'nudist / clothing-optional', re: /\b(?:nudist|clothing-?optional|nude\s+yoga)\b/i },
+    { id: 'non-ds', label: 'non-D/s', re: /\b(?:non-?D\/?s|not\s+a\s+(?:dom|sub|dominant|submissive)|no\s+power\s+exchange|no\s+protocol)\b/i },
+    { id: 'sensation', label: 'sensation / sensory', re: /\b(?:sensation|sensory|violet\s+wand|edging|tactile)\b/i },
+    { id: 'local_pdx', label: 'Portland area', re: /\b(?:portland|\bpdx\b|oregon)\b/i }
+  ];
+
+  function extractLifestyleSignals(text) {
+    const src = String(text || '');
+    const hits = [];
+    for (const sig of LIFESTYLE_SIGNALS) {
+      if (sig.re.test(src)) hits.push(sig);
+    }
+    return hits;
+  }
+
+  function compareLifestyle(myText, theirText) {
+    const mine = extractLifestyleSignals(myText);
+    const theirs = extractLifestyleSignals(theirText);
+    const myIds = new Set(mine.map(s => s.id));
+    const theirIds = new Set(theirs.map(s => s.id));
+    return {
+      overlap: theirs.filter(s => myIds.has(s.id)),
+      onlyTheirs: theirs.filter(s => !myIds.has(s.id)),
+      onlyMine: mine.filter(s => !theirIds.has(s.id)),
+      mine,
+      theirs
+    };
+  }
+
+  function buildTalkingPoints(cachedBio, ruleHits, limitConflicts) {
+    const points = [];
+    const myInto = getMyKinksList();
+    const theirInto = (cachedBio && Array.isArray(cachedBio.fetishesInto)) ? cachedBio.fetishesInto : [];
+    const kinkCmp = compareKinkLists(myInto, theirInto);
+    const mySum = getMyLimitsSummary();
+    const theirSum = getProfileLimitSummary(cachedBio);
+    const limCmp = compareLimitSets(mySum, theirSum);
+
+    const self = Store.getSelfProfile();
+    const myBlob = [
+      (self.fetishesInto || []).join(' '),
+      (self.hardLimits || []).join(' '),
+      (self.softLimits || []).join(' '),
+      self.orientation || '',
+      self.location || '',
+      self.lookingFor || ''
+    ].join(' ');
+    const theirBlob = [
+      (cachedBio && cachedBio.aboutText) || '',
+      (cachedBio && cachedBio.headerText) || '',
+      (theirInto || []).join(' '),
+      (theirSum.all || []).join(' '),
+      (cachedBio && cachedBio.location) || ''
+    ].join(' ');
+    const life = compareLifestyle(myBlob, theirBlob);
+
+    if (kinkCmp.overlap.length > 0) {
+      points.push({ kind: 'kink-overlap', text: 'Shared kink ground: ' + kinkCmp.overlap.slice(0, 5).join(', '), detail: kinkCmp.overlap.join(', ') });
+    }
+    if (kinkCmp.onlyTheirs.length > 0) {
+      points.push({ kind: 'kink-diff', text: 'Theirs (not on your list): ' + kinkCmp.onlyTheirs.slice(0, 4).join(', '), detail: kinkCmp.onlyTheirs.join(', ') });
+    }
+    if (limCmp.overlap.length > 0) {
+      points.push({ kind: 'limit-overlap', text: 'Shared limits: ' + limCmp.overlap.slice(0, 4).join(', '), detail: limCmp.overlap.join(', ') });
+    }
+    if (limitConflicts && limitConflicts.length > 0) {
+      const hardC = limitConflicts.filter(c => c.strength === 'hard').map(c => c.keyword);
+      const softC = limitConflicts.filter(c => c.strength !== 'hard').map(c => c.keyword);
+      if (hardC.length) points.push({ kind: 'conflict', text: 'Hard conflict: ' + hardC.slice(0, 3).join(', '), detail: hardC.join(', ') });
+      if (softC.length) points.push({ kind: 'conflict-soft', text: 'Soft tension: ' + softC.slice(0, 3).join(', '), detail: softC.join(', ') });
+    }
+    if (life.overlap.length > 0) {
+      points.push({ kind: 'lifestyle', text: 'Lifestyle overlap: ' + life.overlap.map(s => s.label).join(', '), detail: life.overlap.map(s => s.label).join(', ') });
+    }
+    if (life.onlyTheirs.length > 0) {
+      points.push({ kind: 'lifestyle-diff', text: 'Their frame: ' + life.onlyTheirs.map(s => s.label).slice(0, 3).join(', '), detail: life.onlyTheirs.map(s => s.label).join(', ') });
+    }
+
+    const score = kinkCmp.overlap.length * 2 + limCmp.overlap.length + life.overlap.length * 2
+      - (limitConflicts ? limitConflicts.filter(c => c.strength === 'hard').length * 3 : 0);
+    return { points, score, kinkCmp, limCmp, life };
+  }
+
+  function fillTemplatePlaceholders(body, ctx) {
+    let out = String(body || '');
+    out = out.replace(/\{username\}/g, ctx.username || 'there');
+    out = out.replace(/\{overlap\}/g, ctx.overlap || 'a few shared details');
+    out = out.replace(/\{talking_point\}/g, ctx.talkingPoint || '');
+    return out.replace(/\s{2,}/g, ' ').trim();
+  }
+
 
   function isAgeOutOfRange(age, settings) {
     if (!settings.filterByAge) return false;
@@ -3139,6 +3346,42 @@
               ? `Your interest/rule hits their HARD limit: ${conf.keyword}`
               : `Your interest/rule hits their soft limit: ${conf.keyword}`,
             isHard ? 'conflictHard' : 'conflictSoft'
+          ));
+        });
+      }
+
+      // Kinks + lifestyle + talking points
+      const talk = buildTalkingPoints(cachedBio, null, limitConflicts);
+      if (s.showKinkOverlap && talk.kinkCmp.overlap.length > 0) {
+        const preview = talk.kinkCmp.overlap.slice(0, 4).join(', ') + (talk.kinkCmp.overlap.length > 4 ? ` +${talk.kinkCmp.overlap.length - 4}` : '');
+        toolbar.appendChild(makeLimitBadge(
+          `Kink overlap: ${preview}`,
+          `Shared interests:\n${talk.kinkCmp.overlap.join(', ')}`,
+          'kinkOverlap'
+        ));
+      }
+      if (s.showKinkDiff && talk.kinkCmp.onlyTheirs.length > 0) {
+        const preview = talk.kinkCmp.onlyTheirs.slice(0, 3).join(', ') + (talk.kinkCmp.onlyTheirs.length > 3 ? ` +${talk.kinkCmp.onlyTheirs.length - 3}` : '');
+        toolbar.appendChild(makeLimitBadge(
+          `Theirs only: ${preview}`,
+          `On their list, not yours — good question material:\n${talk.kinkCmp.onlyTheirs.join(', ')}`,
+          'kinkDiff'
+        ));
+      }
+      if (s.showLifestyleOverlap && talk.life.overlap.length > 0) {
+        toolbar.appendChild(makeLimitBadge(
+          `Lifestyle: ${talk.life.overlap.map(x => x.label).join(', ')}`,
+          talk.life.overlap.map(x => x.label).join(', '),
+          'lifestyle'
+        ));
+      }
+      if (s.showTalkingPoints && talk.points.length > 0) {
+        const top = talk.points.slice(0, 2);
+        top.forEach(p => {
+          toolbar.appendChild(makeLimitBadge(
+            `Talk: ${p.text}`,
+            p.detail || p.text,
+            'talk'
           ));
         });
       }
@@ -4130,7 +4373,16 @@
         if (!chosenId) return;
         const tpl = settings.messageTemplates.find(t => t.id === chosenId);
         if (!tpl) return;
-        const rendered = tpl.body.replace(/\{username\}/gi, displayHandle);
+        const talk = buildTalkingPoints(cachedBio, ruleHits, limitConflicts);
+        const overlapBits = [
+          ...(talk.kinkCmp.overlap || []).slice(0, 3),
+          ...(talk.life.overlap || []).map(s => s.label).slice(0, 2)
+        ];
+        const rendered = fillTemplatePlaceholders(tpl.body, {
+          username: displayHandle,
+          overlap: overlapBits.length ? overlapBits.join(', ') : 'a few shared details',
+          talkingPoint: (talk.points[0] && talk.points[0].text) || ''
+        });
         const inserted = insertTextIntoComposer(target.scanRoot, rendered);
         if (inserted) {
           feedbackBadge.textContent = '✓ Inserted';
@@ -5351,6 +5603,18 @@
               <label class="inline-label">
                 <input type="checkbox" id="in-limit-conflict"> Show <strong>conflicts</strong> (your interests vs their limits)
               </label>
+              <label class="inline-label">
+                <input type="checkbox" id="in-kink-overlap"> Show <strong>kink overlap</strong>
+              </label>
+              <label class="inline-label">
+                <input type="checkbox" id="in-kink-diff"> Show <strong>kink differences</strong> (theirs only)
+              </label>
+              <label class="inline-label">
+                <input type="checkbox" id="in-lifestyle"> Show <strong>lifestyle overlap</strong>
+              </label>
+              <label class="inline-label">
+                <input type="checkbox" id="in-talk-points"> Show <strong>talking points</strong>
+              </label>
             </div>
 
             <div class="section-box">
@@ -5598,6 +5862,10 @@
         if ($('in-my-limits')) $('in-my-limits').checked = Boolean(s.showMyLimits);
         if ($('in-limit-overlap')) $('in-limit-overlap').checked = s.showLimitOverlap !== false;
         if ($('in-limit-conflict')) $('in-limit-conflict').checked = s.showLimitConflicts !== false;
+        if ($('in-kink-overlap')) $('in-kink-overlap').checked = s.showKinkOverlap !== false;
+        if ($('in-kink-diff')) $('in-kink-diff').checked = s.showKinkDiff !== false;
+        if ($('in-lifestyle')) $('in-lifestyle').checked = s.showLifestyleOverlap !== false;
+        if ($('in-talk-points')) $('in-talk-points').checked = s.showTalkingPoints !== false;
         $('in-exclude').value = s.excludeKeywords.join(', ');
         $('in-kb-nav').checked = Boolean(s.keybinds.navEnabled);
 
@@ -5833,6 +6101,10 @@
           showMyLimits: $('in-my-limits') ? $('in-my-limits').checked : false,
           showLimitOverlap: $('in-limit-overlap') ? $('in-limit-overlap').checked : true,
           showLimitConflicts: $('in-limit-conflict') ? $('in-limit-conflict').checked : true,
+          showKinkOverlap: $('in-kink-overlap') ? $('in-kink-overlap').checked : true,
+          showKinkDiff: $('in-kink-diff') ? $('in-kink-diff').checked : true,
+          showLifestyleOverlap: $('in-lifestyle') ? $('in-lifestyle').checked : true,
+          showTalkingPoints: $('in-talk-points') ? $('in-talk-points').checked : true,
           highlightRules: collectedRules,
           messageTemplates: collectedTpls,
           keybinds: nextKeybinds,
