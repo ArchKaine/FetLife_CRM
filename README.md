@@ -1,6 +1,6 @@
 # FetLife_CRM
 
-**FetLife_CRM** (`FetLife-CRM-Tool.js`) is a local-only browser userscript for FetLife (`v1.18.4`) that turns normal browsing into a private, searchable CRM and profile-screening workflow. It passively caches profiles you visit, learns preferences from your own profile on demand, supports clean deduplicated filter terms, provides portable JSON preset packs, protects friends/follows/interacted profiles from being hidden, safely removes filtered cards without disrupting FetLife's infinite-scroll grids, and provides a full-screen CRM dashboard—without sending data to an external server or making background HTTP requests.
+**FetLife_CRM** (`FetLife-CRM-Tool.js`) is a local-only browser userscript for FetLife (`v1.18.6`) that turns normal browsing into a private, searchable CRM and profile-screening workflow. It passively caches profiles you visit, learns preferences from your own profile on demand, supports clean deduplicated filter terms, provides portable JSON preset packs, protects friends/follows/interacted profiles from being hidden, safely removes filtered cards without disrupting FetLife's infinite-scroll grids, and provides a full-screen CRM dashboard—without sending data to an external server or making background HTTP requests.
 
 ---
 
