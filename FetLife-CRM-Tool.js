@@ -1,4 +1,4 @@
-isL// ==UserScript==
+// ==UserScript==
 // @name         FetLife Local Cache Filter & CRM
 // @namespace    local.fl.enhancer
 // @version      1.18.6
