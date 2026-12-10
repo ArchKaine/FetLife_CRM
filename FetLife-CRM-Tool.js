@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         FetLife Local Cache Filter & CRM
 // @namespace    local.fl.enhancer
-// @version      1.18.6
-// @description  High-performance passive profile caching, infinite-scroll loop protection, neutral-by-default multi-select gender/location/relationship filters, built-in fetish/lifestyle lexicon, adaptive phrase-length kink filter, hard/soft limit auto-detection, duplicate entry detector, preset pack save/load/import/export, smart self-profile preference learner, Friends/Follows/CRM visibility protection, throttled batch tab opener, and searchable CRM modal
+// @version      1.19.0
+// @description  High-performance passive profile caching, infinite-scroll loop protection, neutral-by-default multi-select gender/location/relationship filters, built-in fetish/lifestyle lexicon, adaptive phrase-length kink filter, hard/soft limit auto-detection, duplicate entry detector, preset pack save/load/import/export, smart self-profile preference learner, Friends/Follows/CRM visibility protection, throttled batch tab opener, searchable CRM modal, and Inbox/Comment creeper filter
 // @match        https://fetlife.com/*
 // @match        https://*.fetlife.com/*
 // @grant        GM_getValue
@@ -234,7 +234,20 @@
     showKinkOverlap: true,
     showKinkDiff: true,
     showLifestyleOverlap: true,
-    showTalkingPoints: true
+    showTalkingPoints: true,
+    // Creeper / Inbox + Comment filter
+    filterInbox: true,
+    filterComments: true,
+    creeperInboxAction: 'dim', // 'dim' | 'remove'
+    creeperMinOpenerLen: 25,
+    autoHidePassedInInbox: true,
+    creeperKeywords: [
+      'telegram', 'whatsapp', 'snapchat', 'snap ', 'kik', 'onlyfans', ' onlyfans',
+      'paypig', 'findom', 'tribute', 'cashapp', 'venmo', 'paypal.me',
+      'send nudes', 'send pics', 'send pic', 'dick pic', 'rate my',
+      'hey daddy', 'hi daddy', 'hello daddy', 'hey master', 'hi master',
+      'serve me', 'worship me', 'tribute me', 'pay me'
+    ]
   };
 
   // =========================================================================
@@ -527,84 +540,35 @@
     return null;
   }
 
-  // Fix 1: Improved isLocationLocal function
-function isLocationLocal(location, settings) {
-  const loc = (location || '').trim().toLowerCase();
-  if (!loc) return false;
-  const regions = Array.isArray(settings.localRegions) ? settings.localRegions : [];
-  if (regions.length === 0) return true;
+  function isLocationLocal(location, settings) {
+    const loc = (location || '').trim().toLowerCase();
+    if (!loc) return false;
+    const regions = Array.isArray(settings.localRegions) ? settings.localRegions : [];
+    if (regions.length === 0) return true;
 
-  // Fix 2: Use proper term matching instead of includes to avoid false positives
-  const locWords = new Set(loc.split(/\s+/));
+    if (loc.includes('vancouver')) {
+      const wantsWa = regions.some(r => r.includes('vancouver, wa') || r.includes('vancouver, washington') || r === 'oregon' || r === 'portland' || r === 'pdx');
+      const wantsBc = regions.some(r => r.includes('vancouver, bc') || r.includes('british columbia'));
+      if (loc.includes('british columbia') || /\bvancouver,\s*bc\b/.test(loc)) {
+        return wantsBc;
+      }
+      if (loc.includes('washington') || /\bvancouver,\s*wa\b/.test(loc)) {
+        return wantsWa;
+      }
+    }
 
-  // Fix 3: Check regions with word-boundary-aware matching
-  const regionMatch = regions.some(term => {
-    const cleanTerm = term.trim().toLowerCase();
-    if (!cleanTerm) return false;
-    // Match whole words only, not substrings
-    const termWords = cleanTerm.split(/\s+/);
-    return termWords.every(word => locWords.has(word));
-  });
-
-  if (regionMatch) return true;
-
-  // Fix 4: Improved Vancouver detection - handles "vancouver, washington" properly
-  if (loc.includes('vancouver')) {
-    const wantsWa = regions.some(r => {
-      const rLower = r.trim().toLowerCase();
-      return rLower === 'vancouver, wa' ||
-             rLower === 'vancouver, washington' ||
-             rLower === 'oregon' ||
-             rLower === 'portland' ||
-             rLower === 'pdx';
+    return regions.some(term => {
+      const cleanTerm = term.trim().toLowerCase();
+      if (!cleanTerm) return false;
+      return loc.includes(cleanTerm);
     });
-    const wantsBc = regions.some(r => {
-      const rLower = r.trim().toLowerCase();
-      return rLower === 'vancouver, bc' || rLower === 'british columbia';
-    });
-
-    // Fix 5: Properly check for "vancouver, washington" vs "vancouver, bc"
-    const hasWaPattern = /\bvancouver,\s*(?:wa|washington)\b/i.test(loc);
-    const hasBcPattern = /\bvancouver,\s*(?:bc|british columbia)\b/i.test(loc);
-
-    if (hasBcPattern) return wantsBc;
-    if (hasWaPattern) return wantsWa;
-
-    // Fall through to general matching if no specific pattern matched
   }
 
-  // Fix 6: General region matching - check if any region term is present in location words
-  return regions.some(term => {
-    const cleanTerm = term.trim().toLowerCase();
-    if (!cleanTerm) return false;
-    // Check if any word in the region term appears in the location
-    const termWords = cleanTerm.split(/\s+/);
-    return termWords.some(word => locWords.has(word));
-  });
-}
-
-  // Fix 7: Update isConfirmedNonLocal to use improved isLocationLocal
-function isConfirmedNonLocal(location, settings) {
-  const cleanLoc = (location || '').trim();
-  if (!cleanLoc) return false;
-  return !isLocationLocal(cleanLoc, settings);
-}
-
-// Fix 8: Update isProfileEligibleForAutoCache to use improved detection
-function isProfileEligibleForAutoCache(candidate, settings) {
-  if (!settings.cacheMatchDisplayFilters) return true;
-  if (!isGenderAllowedBySettings(candidate.genderCategory || null, settings)) return false;
-
-  if (settings.localOnlyFilter && isConfirmedNonLocal(candidate.location || '', settings)) {
-    return false;
+  function isConfirmedNonLocal(location, settings) {
+    const cleanLoc = (location || '').trim();
+    if (!cleanLoc) return false;
+    return !isLocationLocal(cleanLoc, settings);
   }
-
-  if (settings.cacheSkipPartnered && isConfirmedPartnered(candidate.relationships || '')) {
-    return false;
-  }
-
-  return true;
-}
 
   function isConfirmedPartnered(relationships) {
     return classifyRelationshipStatus(relationships) === 'partnered';
@@ -2329,7 +2293,7 @@ function isProfileEligibleForAutoCache(candidate, settings) {
       }
       if (inLimitBlock) {
         if (NEXT_SECTION_HEADING_RE.test(line) || (line.endsWith(':') && line.length < 36)) {
-          inLimitListBlock = false;
+          inLimitBlock = false;
         } else {
           continue;
         }
@@ -5618,6 +5582,31 @@ function isProfileEligibleForAutoCache(candidate, settings) {
             </div>
 
             <div class="section-box">
+              <div class="rules-header"><span>Creeper / Inbox &amp; Comment Filter</span></div>
+              <label class="inline-label">
+                <input type="checkbox" id="in-filter-inbox"> Filter Inbox / Conversations list
+              </label>
+              <label class="inline-label">
+                <input type="checkbox" id="in-filter-comments"> Filter comments on posts
+              </label>
+              <label class="inline-label">
+                <input type="checkbox" id="in-auto-hide-passed-inbox"> Auto-hide threads from Passed profiles
+              </label>
+              <label>Inbox action for flagged threads
+                <select id="in-creeper-action">
+                  <option value="dim">Dim (keep visible, greyed)</option>
+                  <option value="remove">Remove from view</option>
+                </select>
+              </label>
+              <label>Low-effort opener threshold (chars)
+                <input type="number" id="in-creeper-min-len" min="8" max="80" step="1">
+              </label>
+              <label>Creeper / scam keywords (comma-separated)
+                <input type="text" id="in-creeper-keywords" placeholder="telegram, whatsapp, paypig, ...">
+              </label>
+            </div>
+
+            <div class="section-box">
               <div class="rules-header">
                 <span>Content Color Categories (≤2 Words per Term)</span>
                 <button type="button" id="btn-add-rule">+ Add Category</button>
@@ -5866,6 +5855,14 @@ function isProfileEligibleForAutoCache(candidate, settings) {
         if ($('in-kink-diff')) $('in-kink-diff').checked = s.showKinkDiff !== false;
         if ($('in-lifestyle')) $('in-lifestyle').checked = s.showLifestyleOverlap !== false;
         if ($('in-talk-points')) $('in-talk-points').checked = s.showTalkingPoints !== false;
+        if ($('in-filter-inbox')) $('in-filter-inbox').checked = s.filterInbox !== false;
+        if ($('in-filter-comments')) $('in-filter-comments').checked = s.filterComments !== false;
+        if ($('in-auto-hide-passed-inbox')) $('in-auto-hide-passed-inbox').checked = s.autoHidePassedInInbox !== false;
+        if ($('in-creeper-action')) $('in-creeper-action').value = s.creeperInboxAction === 'remove' ? 'remove' : 'dim';
+        if ($('in-creeper-min-len')) $('in-creeper-min-len').value = Math.max(8, Number(s.creeperMinOpenerLen) || 25);
+        if ($('in-creeper-keywords')) {
+          $('in-creeper-keywords').value = Array.isArray(s.creeperKeywords) ? s.creeperKeywords.join(', ') : '';
+        }
         $('in-exclude').value = s.excludeKeywords.join(', ');
         $('in-kb-nav').checked = Boolean(s.keybinds.navEnabled);
 
@@ -6105,6 +6102,15 @@ function isProfileEligibleForAutoCache(candidate, settings) {
           showKinkDiff: $('in-kink-diff') ? $('in-kink-diff').checked : true,
           showLifestyleOverlap: $('in-lifestyle') ? $('in-lifestyle').checked : true,
           showTalkingPoints: $('in-talk-points') ? $('in-talk-points').checked : true,
+          filterInbox: $('in-filter-inbox') ? $('in-filter-inbox').checked : true,
+          filterComments: $('in-filter-comments') ? $('in-filter-comments').checked : true,
+          autoHidePassedInInbox: $('in-auto-hide-passed-inbox') ? $('in-auto-hide-passed-inbox').checked : true,
+          creeperInboxAction: ($('in-creeper-action') && $('in-creeper-action').value === 'remove') ? 'remove' : 'dim',
+          creeperMinOpenerLen: Math.max(8, parseInt(($('in-creeper-min-len') && $('in-creeper-min-len').value) || '25', 10) || 25),
+          creeperKeywords: ($('in-creeper-keywords') ? $('in-creeper-keywords').value : '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean),
           highlightRules: collectedRules,
           messageTemplates: collectedTpls,
           keybinds: nextKeybinds,
@@ -6266,6 +6272,223 @@ function isProfileEligibleForAutoCache(candidate, settings) {
     }
   }
 
+  // =========================================================================
+  // 12b. CREEPER / INBOX + COMMENT FILTER
+  // =========================================================================
+  const CreeperFilter = {
+    LOW_EFFORT_OPENERS: /^(?:hey+|hi+|hello|sup|yo|wyd|hru|how\s*r\s*u|nice\s*pic|cute|hot|sexy|wow|damn|hey\s*there|hi\s*there)[\s.!?❤️🔥😈]*$/i,
+
+    isLowEffortOpener(text) {
+      const t = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!t) return true;
+      const settings = Store.getSettings();
+      const minLen = Math.max(8, Number(settings.creeperMinOpenerLen) || 25);
+      if (t.length < minLen && this.LOW_EFFORT_OPENERS.test(t)) return true;
+      if (t.length < 12 && !/[a-z]{4,}/i.test(t)) return true; // emoji / noise only
+      return false;
+    },
+
+    isCreeperText(text) {
+      const t = String(text || '').toLowerCase();
+      if (!t) return false;
+      const settings = Store.getSettings();
+      const kws = Array.isArray(settings.creeperKeywords) ? settings.creeperKeywords : [];
+      for (const kw of kws) {
+        const k = String(kw || '').toLowerCase().trim();
+        if (k.length < 2) continue;
+        if (t.includes(k)) return true;
+      }
+      // Off-platform redirect patterns
+      if (/\b(?:t\.me\/|wa\.me\/|bit\.ly\/|goo\.gl\/)/i.test(t)) return true;
+      return false;
+    },
+
+    resolvePartnerFromRow(row) {
+      if (!row) return null;
+      const anchors = row.getElementsByTagName('a');
+      for (const a of anchors) {
+        if (a.closest('.flx-creeper-btn, .flx-toolbar, form')) continue;
+        const parsed = parseUserHref(a.getAttribute('href'));
+        if (!parsed) continue;
+        const { selfId, selfUsername } = getSelfIdentity();
+        if (selfId && parsed.key === `users/${selfId}`) continue;
+        if (selfUsername && parsed.key === selfUsername) continue;
+        return parsed;
+      }
+      return null;
+    },
+
+    getPreviewText(row) {
+      if (!row) return '';
+      // Prefer explicit preview / snippet nodes; fall back to row text minus handle
+      const candidates = row.querySelectorAll('p, span, div');
+      let best = '';
+      for (const el of candidates) {
+        if (el.closest('a, button, form, .flx-creeper-btn')) continue;
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t.length > best.length && t.length < 280) best = t;
+      }
+      if (best) return best;
+      return (row.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+    },
+
+    markPassed(userKey, username) {
+      if (!userKey) return;
+      Store.setUser(userKey, {
+        username: username || userKey,
+        status: 'hidden'
+      });
+    },
+
+    applyRowStyle(row, action, reason) {
+      if (!row) return;
+      row.dataset.flxCreeper = reason || 'flagged';
+      if (action === 'remove') {
+        row.style.cssText = 'display:none !important; height:0 !important; margin:0 !important; padding:0 !important; overflow:hidden !important; border:none !important;';
+        return;
+      }
+      // dim
+      row.style.opacity = '0.28';
+      row.style.filter = 'grayscale(0.7)';
+      row.style.outline = '1px solid rgba(185,28,28,0.45)';
+      row.title = (row.title ? row.title + ' | ' : '') + 'FLX creeper filter: ' + (reason || 'flagged');
+    },
+
+    ensurePassButton(row, partner) {
+      if (!row || !partner) return;
+      if (row.querySelector('.flx-creeper-btn')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'flx-creeper-btn';
+      btn.textContent = '✕ Pass';
+      btn.title = 'Mark Passed and hide this thread';
+      btn.style.cssText = 'margin-left:6px;padding:1px 6px;font-size:10px;border-radius:4px;border:1px solid #7f1d1d;background:rgba(185,28,28,0.2);color:#fca5a5;cursor:pointer;flex-shrink:0;';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.markPassed(partner.key, partner.username);
+        this.applyRowStyle(row, 'remove', 'manual-pass');
+      });
+      // Prefer inserting near the right edge of the row
+      const anchor = row.querySelector('time, [datetime]') || row.lastElementChild || row;
+      if (anchor && anchor.parentElement) anchor.parentElement.appendChild(btn);
+      else row.appendChild(btn);
+    },
+
+    enhanceInboxList() {
+      const settings = Store.getSettings();
+      if (!settings.filterInbox) return;
+
+      const path = window.location.pathname || '';
+      if (!path.startsWith('/inbox') && !path.startsWith('/conversations')) return;
+
+      const main = document.getElementById('main-content') || document.body;
+      // Conversation list rows vary; target links into /conversations/ or inbox items
+      const rowCandidates = new Set();
+
+      const anchors = main.querySelectorAll('a[href*="/conversations/"], a[href*="/inbox/"]');
+      for (const a of anchors) {
+        if (a.closest('.flx-chat-context, .flx-toolbar, form')) continue;
+        let row = a.closest('li, article, [data-test-id], tr') || a.parentElement;
+        // climb a little for a sensible row container
+        let depth = 0;
+        while (row && row !== main && depth < 5) {
+          const txtLen = (row.textContent || '').length;
+          if (txtLen > 20 && txtLen < 2000 && row.querySelectorAll('a').length <= 8) break;
+          row = row.parentElement;
+          depth++;
+        }
+        if (row && row !== main) rowCandidates.add(row);
+      }
+
+      for (const row of rowCandidates) {
+        if (row.dataset.flxCreeperProcessed === '1') continue;
+        row.dataset.flxCreeperProcessed = '1';
+
+        const partner = this.resolvePartnerFromRow(row);
+        const preview = this.getPreviewText(row);
+        const action = settings.creeperInboxAction === 'remove' ? 'remove' : 'dim';
+
+        let reason = null;
+
+        if (partner) {
+          const rec = Store.getUser(partner.key);
+          if (settings.autoHidePassedInInbox && rec.status === 'hidden') {
+            reason = 'passed-profile';
+          } else if (settings.exemptInteractedAndSocial && hasProtectedInteractionOrSocial(rec)) {
+            // keep visible
+          } else {
+            // gender / exclude based on cache when available
+            const cached = Store.getCachedBio(partner.key, settings.bioCacheTtlDays);
+            if (cached) {
+              const g = resolveEffectiveGender(rec, cached);
+              if (!isGenderAllowedBySettings(g.genderCategory, settings)) {
+                reason = 'gender-filter';
+              }
+              const excludeHits = findSimpleMatches(getExcludeSearchText(cached), settings.excludeKeywords);
+              if (excludeHits.length > 0) reason = 'exclude-keyword';
+            }
+          }
+        }
+
+        if (!reason && this.isCreeperText(preview)) reason = 'creeper-keyword';
+        if (!reason && this.isLowEffortOpener(preview)) reason = 'low-effort-opener';
+
+        if (partner) this.ensurePassButton(row, partner);
+
+        if (reason) {
+          this.applyRowStyle(row, action, reason);
+        }
+      }
+    },
+
+    enhanceComments() {
+      const settings = Store.getSettings();
+      if (!settings.filterComments) return;
+
+      // Comment lists on pictures, videos, writings
+      const roots = [];
+      const main = document.getElementById('main-content');
+      if (main) roots.push(main);
+      document.querySelectorAll('[data-test-id*="comment"], .comments, #comments').forEach(el => roots.push(el));
+
+      for (const root of roots) {
+        const items = root.querySelectorAll('li, article, [data-testid*="comment"], [class*="comment"]');
+        for (const item of items) {
+          if (item.dataset.flxCreeperComment === '1') continue;
+          // Skip huge containers
+          if ((item.textContent || '').length > 1500) continue;
+          if (!item.querySelector('a[href]')) continue;
+
+          item.dataset.flxCreeperComment = '1';
+          const partner = this.resolvePartnerFromRow(item);
+          const text = (item.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+
+          let reason = null;
+          if (partner) {
+            const rec = Store.getUser(partner.key);
+            if (rec.status === 'hidden') reason = 'passed-profile';
+          }
+          if (!reason && this.isCreeperText(text)) reason = 'creeper-keyword';
+          if (!reason && this.isLowEffortOpener(text) && text.length < 40) reason = 'low-effort-opener';
+
+          if (reason) {
+            this.applyRowStyle(item, settings.creeperInboxAction === 'remove' ? 'remove' : 'dim', reason);
+          }
+        }
+      }
+    },
+
+    run() {
+      try {
+        this.enhanceInboxList();
+        this.enhanceComments();
+      } catch (err) {
+        console.warn('[FLX] CreeperFilter error:', err);
+      }
+    }
+  };
+
   function runAll() {
     lastRunAt = Date.now();
     withObserverPaused(() => {
@@ -6282,6 +6505,7 @@ function isProfileEligibleForAutoCache(candidate, settings) {
       const profilePage = enhanceProfilePage();
       const count = enhancePostsAndCards();
       enhanceChatContext();
+      CreeperFilter.run();
       Hud.syncQuickButtons();
       Hud.updateCount(count);
       Hud.updateCacheStatus(profilePage);
