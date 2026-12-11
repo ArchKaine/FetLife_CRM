@@ -2,6 +2,8 @@
 
 **FetLife_CRM** (`FetLife-CRM-Tool.js`) is a local-only browser userscript for FetLife (`v1.19.0`) that turns normal browsing into a private, searchable CRM and profile-screening workflow. It passively caches profiles you visit, learns preferences from your own profile on demand, supports clean deduplicated filter terms, filters out low-effort or creepy comments, provides portable JSON preset packs, protects friends/follows/interacted profiles from being hidden, safely removes filtered cards without disrupting FetLife's infinite-scroll grids, and provides a full-screen CRM dashboard—without sending data to an external server or making background HTTP requests.
 
+**New to the tool?** Read the [FetLife CRM User Manual](MANUAL.md) for installation, recommended setup, filtering, CRM workflows, backups, shortcuts, and troubleshooting.
+
 ---
 
 ## Why Use FetLife_CRM?
@@ -49,7 +51,7 @@ Browsing search results, Explore feeds, group discussions, activity feeds, and m
 - Extract hard and soft limits from About sections and profile language.
 - Strip parentheticals, quotations, em-dash commentary, semicolon explanations, and full-sentence prose where extracting compact terms.
 - Classify limits as hard, soft, or unspecified where enough context is available.
-- Accept filter terms of **1–5 words**, up to 48 characters, while rejecting sentence fragments.
+- Accept filter terms of **1–2 words**, while rejecting sentence fragments.
 - Detect case-, punctuation-, and whitespace-normalized duplicates across highlight categories and excludes.
 - Warn when a profile's hard or soft limits conflict with one of your highlight categories.
 - Exclude matching ignores profile limit sections, so text such as “No findom” does not accidentally trigger an Exclude from another section.
